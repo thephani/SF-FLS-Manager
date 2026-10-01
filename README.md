@@ -144,6 +144,30 @@ You can commit this file and share it with your team. The file stores field rule
 
 ---
 
+### Object Permissions
+
+Between the Fields panel and the targets, an **Object Permissions** panel configures object-level CRUD:
+
+- One row per object with **Create**, **Read**, **Update**, and **Delete** checkboxes.
+- The same trash-can flag removes an existing object permission from the selected targets.
+- Objects are validated against local source metadata, and duplicate rows are highlighted.
+- Only the four `allow*` tags are managed. `viewAllFields`, `viewAllRecords`, and `modifyAllRecords` are high-privilege settings this extension never grants on its own, and are preserved untouched when they already exist.
+
+Object rules are stored in `.fls.config.json` under `objects`:
+
+```json
+{
+  "objects": [
+    { "object": "Account", "create": true, "read": true, "update": true, "delete": false },
+    { "object": "Contact", "create": false, "read": true, "update": false, "delete": false }
+  ]
+}
+```
+
+Field and object rules are applied together in a single edit pass, so both land in one diff.
+
+---
+
 ### Step 2 – Pick where to apply it
 
 Decide *where* the rules from Step 1 will run:

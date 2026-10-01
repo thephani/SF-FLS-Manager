@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import {
   applyFieldPermissionsToXml,
+  applyObjectPermissionsToXml,
   detectChildIndent,
   detectEol
 } from '../flsTextEditor';
@@ -176,6 +177,128 @@ function tests(): Array<[string, () => void]> {
         { field: 'Account.A&B__c', readable: true, editable: false }
       ]);
       assert.ok(result.xml.includes('<field>Account.A&amp;B__c</field>'));
+    }
+  ]);
+
+  cases.push([
+    'adds object permissions to an existing block without touching other tags',
+    () => {
+      const source = `<?xml version="1.0" encoding="UTF-8"?>
+<Profile xmlns="http://soap.sforce.com/2006/04/metadata">
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <object>Account</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+</Profile>
+`;
+      const result = applyObjectPermissionsToXml(source, [
+        { object: 'Account', create: false, read: true, update: false, delete: false }
+      ]);
+      assert.strictEqual(result.changed, true);
+      // Managed tags updated.
+      assert.ok(result.xml.includes('<allowCreate>false</allowCreate>'));
+      assert.ok(result.xml.includes('<allowEdit>false</allowEdit>'));
+      // Unmanaged high-privilege tags preserved verbatim.
+      assert.ok(result.xml.includes('<viewAllFields>false</viewAllFields>'));
+      assert.ok(result.xml.includes('<viewAllRecords>false</viewAllRecords>'));
+      assert.ok(result.xml.includes('<allowRead>true</allowRead>'));
+    }
+  ]);
+
+  cases.push([
+    'adds a new object permission block alphabetically',
+    () => {
+      const source = `<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <object>Account</object>
+    </objectPermissions>
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <object>Contact</object>
+    </objectPermissions>
+</PermissionSet>
+`;
+      const result = applyObjectPermissionsToXml(source, [
+        { object: 'Case', create: true, read: true, update: true, delete: false }
+      ]);
+      assert.strictEqual(result.changed, true);
+      const order = [...result.xml.matchAll(/<object>([^<]+)<\/object>/g)].map((m) => m[1]);
+      assert.deepStrictEqual(order, ['Account', 'Case', 'Contact']);
+      assert.ok(result.xml.includes('<allowCreate>true</allowCreate>'));
+    }
+  ]);
+
+  cases.push([
+    'never grants viewAllFields or modifyAllRecords implicitly',
+    () => {
+      const source = `<?xml version="1.0" encoding="UTF-8"?>
+<Profile xmlns="http://soap.sforce.com/2006/04/metadata">
+    <objectPermissions>
+        <object>Account</object>
+    </objectPermissions>
+</Profile>
+`;
+      const result = applyObjectPermissionsToXml(source, [
+        { object: 'Lead', create: true, read: true, update: true, delete: true }
+      ]);
+      assert.ok(!result.xml.includes('viewAllFields'));
+      assert.ok(!result.xml.includes('viewAllRecords'));
+      assert.ok(!result.xml.includes('modifyAllRecords'));
+    }
+  ]);
+
+  cases.push([
+    'removes an object permission block only when it exists',
+    () => {
+      const removed = applyObjectPermissionsToXml(SAMPLE, [{ object: 'Account', remove: true }]);
+      assert.strictEqual(removed.xml, SAMPLE);
+      assert.strictEqual(removed.changed, false);
+    }
+  ]);
+
+  cases.push([
+    'applies object and field rules in a single pass without interference',
+    () => {
+      const source = `<?xml version="1.0" encoding="UTF-8"?>
+<Profile xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Account.Type</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>false</allowRead>
+        <object>Account</object>
+    </objectPermissions>
+</Profile>
+`;
+      const fieldResult = applyFieldPermissionsToXml(source, [
+        { field: 'Account.Type', readable: true, editable: true }
+      ]);
+      const both = applyObjectPermissionsToXml(fieldResult.xml, [
+        { object: 'Account', create: true, read: true, update: true, delete: false }
+      ]);
+      assert.ok(both.xml.includes('<editable>true</editable>'));
+      assert.ok(both.xml.includes('<allowRead>true</allowRead>'));
+      assert.ok(both.xml.includes('<allowCreate>true</allowCreate>'));
+      assert.strictEqual(both.xml.match(/<fieldPermissions>/g)!.length, 1);
+      assert.strictEqual(both.xml.match(/<objectPermissions>/g)!.length, 1);
     }
   ]);
 

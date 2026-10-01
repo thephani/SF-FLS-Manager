@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added object-level permissions (Create, Read, Update, Delete) alongside field-level FLS, applied in the same pass to the selected targets.
+- Object rules are stored in `.fls.config.json` under `objects`, with duplicate and unknown-object validation in the builder.
+- Object rules never set `viewAllFields`, `viewAllRecords`, or `modifyAllRecords`; those tags are preserved untouched on existing blocks.
 - Fixed FLS writes reformatting entire profile / permission set files. Edits are now surgical and only the affected `<fieldPermissions>` blocks are rewritten, preserving original indentation, line endings, comments, entities, and unrelated sections.
 - Added a round-trip test suite covering update, insert, remove, ordering, indentation, and line-ending behavior.
 - Excluded compiled tests from the packaged VSIX.
