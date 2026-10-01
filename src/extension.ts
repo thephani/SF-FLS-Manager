@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { XMLParser, XMLBuilder } from 'fast-xml-parser';
+import { XMLParser } from 'fast-xml-parser';
+import { applyFieldPermissionsToXml } from './flsTextEditor';
 
 type SupportedFieldType =
   | 'Text'
@@ -448,18 +449,6 @@ async function applyFlsToProfiles(
     return;
   }
 
-  const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    allowBooleanAttributes: true
-  });
-  const builder = new XMLBuilder({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    format: true,
-    suppressEmptyNode: false
-  });
-
   let profilesUpdated = 0;
   let permissionSetsUpdated = 0;
 
@@ -467,22 +456,14 @@ async function applyFlsToProfiles(
     try {
       const bytes = await vscode.workspace.fs.readFile(uri);
       const xmlText = Buffer.from(bytes).toString('utf8');
-      const parsed = parser.parse(xmlText);
 
-      const profileNode: any = parsed.Profile ?? parsed;
-
-      const changed = updateFieldPermissionsObject(profileNode, fieldsConfig);
-      if (!changed) {
+      const result = applyFieldPermissionsToXml(xmlText, fieldsConfig);
+      if (!result.changed) {
         // No effective FLS changes for this profile; skip writing to avoid noise.
         continue;
       }
 
-      if (parsed.Profile) {
-        parsed.Profile = profileNode;
-      }
-
-      const updatedXml = builder.build(parsed);
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(updatedXml, 'utf8'));
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(result.xml, 'utf8'));
       profilesUpdated += 1;
     } catch (error: any) {
       vscode.window.showErrorMessage(
@@ -498,22 +479,14 @@ async function applyFlsToProfiles(
     try {
       const bytes = await vscode.workspace.fs.readFile(uri);
       const xmlText = Buffer.from(bytes).toString('utf8');
-      const parsed = parser.parse(xmlText);
 
-      const permsetNode: any = parsed.PermissionSet ?? parsed;
-
-      const changed = updateFieldPermissionsObject(permsetNode, fieldsConfig);
-      if (!changed) {
+      const result = applyFieldPermissionsToXml(xmlText, fieldsConfig);
+      if (!result.changed) {
         // No effective FLS changes for this permission set; skip writing.
         continue;
       }
 
-      if (parsed.PermissionSet) {
-        parsed.PermissionSet = permsetNode;
-      }
-
-      const updatedXml = builder.build(parsed);
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(updatedXml, 'utf8'));
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(result.xml, 'utf8'));
       permissionSetsUpdated += 1;
     } catch (error: any) {
       vscode.window.showErrorMessage(
@@ -812,58 +785,6 @@ function escapeXml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-}
-
-function updateFieldPermissionsObject(node: any, fieldsConfig: FlsConfigEntry[]): boolean {
-  let fieldPermissions: any[] = node.fieldPermissions ?? [];
-  if (!Array.isArray(fieldPermissions)) {
-    fieldPermissions = [fieldPermissions];
-  }
-
-  let changed = false;
-
-  for (const entry of fieldsConfig) {
-    if (!entry.field) {
-      continue;
-    }
-    const existingIndex = fieldPermissions.findIndex((fp) => fp.field === entry.field);
-
-    if (entry.remove) {
-      if (existingIndex !== -1) {
-        fieldPermissions.splice(existingIndex, 1);
-        changed = true;
-      }
-      continue;
-    }
-
-    let perm = existingIndex !== -1 ? fieldPermissions[existingIndex] : {};
-    const nextField = entry.field;
-    const nextReadable = entry.readable ? 'true' : 'false';
-    const nextEditable = entry.editable ? 'true' : 'false';
-
-    const prevField = perm.field;
-    const prevReadable = perm.readable;
-    const prevEditable = perm.editable;
-
-    if (
-      prevField !== nextField ||
-      prevReadable !== nextReadable ||
-      prevEditable !== nextEditable
-    ) {
-      perm.field = nextField;
-      perm.readable = nextReadable;
-      perm.editable = nextEditable;
-      changed = true;
-    }
-
-    if (existingIndex === -1) {
-      fieldPermissions.push(perm);
-      changed = true;
-    }
-  }
-
-  node.fieldPermissions = fieldPermissions;
-  return changed;
 }
 
 function getWebviewContent(): string {

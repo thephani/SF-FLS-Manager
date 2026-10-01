@@ -1,5 +1,11 @@
 # Change Log
 
+## Unreleased
+
+- Fixed FLS writes reformatting entire profile / permission set files. Edits are now surgical and only the affected `<fieldPermissions>` blocks are rewritten, preserving original indentation, line endings, comments, entities, and unrelated sections.
+- Added a round-trip test suite covering update, insert, remove, ordering, indentation, and line-ending behavior.
+- Excluded compiled tests from the packaged VSIX.
+
 ## 2.0.0 - 06/05/2026
 
 - Added optional custom field creation before FLS updates, supporting Text, Text Area, Long Text Area, Rich Text Area, Number, URL, Currency, Checkbox, Email, Date, DateTime, Percent, Phone, and Picklist.

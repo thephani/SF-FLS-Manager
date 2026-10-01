@@ -11,6 +11,7 @@
 src/**
 tsconfig.json
 out/**/*.map
+out/test/**
 node_modules/**/*.test.js
 
 npm-debug.log*
