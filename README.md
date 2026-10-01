@@ -189,6 +189,7 @@ You don’t need to touch XML, but here’s what happens under the hood:
 - Install dependencies: `npm install`
 - Build once: `npm run compile`
 - Watch mode: `npm run watch`
+- Run tests: `npm test` (compiles, then runs the FLS text-editor suite)
 - Run the extension:
   - In VS Code, add an "Extension" debug configuration if you don't have one yet.
   - Start debugging to launch the Extension Development Host.
