@@ -2021,7 +2021,7 @@ function getWebviewContent(): string {
   }
 
   function clearRowValidation(tr) {
-    for (const input of Array.from(tr.querySelectorAll('input, select'))) {
+    for (const input of Array.from(tr.querySelectorAll('input, select, textarea'))) {
       input.classList.remove('invalid');
       input.title = input.dataset.originalTitle || input.title || '';
     }

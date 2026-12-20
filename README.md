@@ -1,8 +1,8 @@
 ## SF-FLS-MANAGER
 
-> Salesforce FLS Commit Manager is a VS Code extension that lets you review and update Field-Level Security (FLS) for many profiles and permission sets at once – without hand-editing XML.
-> 
-> It’s built for Salesforce devs and admins working with source-tracked projects (`force-app/...`) who want a clear, repeatable way to apply the same FLS rules across multiple targets.
+> Salesforce FLS Commit Manager is a VS Code extension that lets you review and update Field-Level Security (FLS) — and optionally create custom field metadata — across many profiles and permission sets at once, without hand-editing XML.
+>
+> It’s built for Salesforce devs and admins working with source-tracked projects (`force-app/...`) who want a clear, repeatable way to apply the same FLS rules across multiple targets with minimal, surgical diffs.
 
 ## Quick start
 
@@ -10,29 +10,30 @@
 2. Install / run the **SF-FLS-MANAGER** extension.
 3. Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run
    **Salesforce: Open FLS Commit Manager**.
-4. In **Step 1**, add the fields and access levels you care about. Check **Create** when the field metadata should be created first.
-5. In **Step 2**, tick the profiles and permission sets you want to update.
+4. In **Fields**, add the fields and `READ`/`EDIT` access levels you want. Check **CREATE** when custom field metadata should be generated first.
+5. In **Targets**, tick the profiles and permission sets you want to update.
 6. Click **Apply FLS Changes**.
 7. Review the Git diff and commit when you’re happy.
 
-<img width="3320" height="1908" alt="image" src="https://github.com/user-attachments/assets/0ca15d66-5835-4372-8fb2-d084af9de3ca" />
+![Salesforce FLS Commit Manager](images/screenshot.png)
 
 ---
 
 ### What it does
 
-- Central place to define FLS rules for fields.
-- Optional custom field creation before FLS is applied.
+- Central place to define Field-Level Security (FLS) rules for fields.
+- Optional custom field creation (14 Salesforce field types) before FLS is applied.
 - One click to push those rules to:
   - Multiple **profiles** (`*.profile-meta.xml`)
   - Multiple **permission sets** (`*.permissionset-meta.xml`)
-- Simple “add/update vs remove” switch per field.
-- Clean, minimal diffs – files are only changed when something in FLS actually changes.
+- Simple add/update vs remove switch per field.
+- Surgical, minimal XML diffs – only changed `<fieldPermissions>` blocks are rewritten, preserving original indentation, line endings (`LF`/`CRLF`), XML comments, entities, and unrelated sections; unchanged files are skipped.
 - Explicit target selection – unchecked profiles and permission sets are skipped.
-- Saved target selections – profiles and permission sets are stored with your field rules in `.fls.config.json`.
-- Workspace-scoped discovery – profiles and permission sets are read from the active project folder, with duplicate names collapsed in the picker.
+- Saved target selections – profiles and permission sets are stored alongside your field rules in `.fls.config.json`.
+- Preserved webview state – unsaved field rules, target selections, and search terms survive switching away from and back to the extension tab.
+- Workspace-scoped discovery – profiles, permission sets, objects, and fields are read from the active project folder, with duplicate target names collapsed in the picker.
 - Inline validation for missing dots in `Object.Field`, duplicate field API names, unknown local fields, create-field settings, and missing targets.
-- Full-width field editor with selected targets and target pickers below it in a 40/60 split.
+- Full-width **Fields** editor above **Selected Targets** and **Targets** in a 40/60 split.
 
 The extension scans your workspace for:
 
@@ -44,39 +45,38 @@ In multi-root VS Code workspaces, the extension uses the first workspace folder 
 
 ---
 
-### Step 1 – Add / remove fields
+### Fields
 
-Describe *what* FLS you want:
+Describe *what* FLS (and optional new custom fields) you want:
 
-- Add one row per field:
-  - **Create** – create a new custom field metadata file before applying FLS.
-  - **Object** – the Salesforce object that will prefix generated custom field API names.
-  - **Label** – the field label. When **Create** is checked, typing a label auto-generates the field API name.
-  - **Field API Name** – e.g. `Account.Type`, `Contact.Test__c`.
-  - **Object / Label / Type / Len / Prec / Scale / Description / Help Text** – metadata settings used only when **Create** is checked.
-    - Generated custom field API names use `Object.Words_Only__c` format.
-    - The generated field name trims whitespace, converts separators to underscores, drops unsupported characters, and ends in `__c`.
-    - Irrelevant metadata inputs are disabled by field type. For example, Text uses **Len** and disables **Prec** and **Scale**.
-    - Text and Text Area default **Len** to `255`.
-    - Text Area Long and Text Area (Rich) default **Len** to `32768`.
-    - Description and Help Text appear at the end of the row and are written to metadata even when blank.
-    - Picklist values can be entered one per line, or separated with commas/semicolons. Generated picklists use a restricted value set and make the first value the default.
-  - **Readable** – grant read access.
-  - **Editable** – grant edit access. Turning this on automatically turns on **Readable**.
-- Trash icon in the first column deletes the row from the configuration.
-- Trash can checkbox column:
-  - When checked, this rule means “remove this field permission” from the selected targets.
-  - Use this when you want to strip access that may already exist.
-- Field API names must include the object and field separated by a dot.
-- Duplicate field API names are highlighted and must be fixed before you can apply changes.
-- Existing fields are validated against local source metadata and existing FLS entries in profiles and permission sets.
-- Standard fields such as `Account.Type` are allowed when they already appear in local target FLS metadata.
-- Unknown fields such as `Account.Hello` are blocked unless they exist locally or are created by the current run.
+- Add one row per field with **Add Field**:
+  - **`×` button** (first column) – deletes the row from the editor.
+  - **Trash icon checkbox (`🗑`)** (second column) – marks the rule to **remove** this field permission from the selected targets. Checking it turns off and disables **CREATE** and skips local-field existence validation so stale permissions can still be removed.
+  - **CREATE** – create a new custom field metadata file before applying FLS.
+  - **Object** – the Salesforce object that prefixes generated custom field API names.
+  - **Label** – the field label. When **CREATE** is checked, typing a label auto-generates the field API name.
+  - **Field API Name** – e.g. `Account.Type`, `Account.Customer_Tier__c`.
+  - **Object / Label / Type / Len / Prec / Scale / Picklist Values / Description / Help Text** – metadata settings used only when **CREATE** is checked:
+    - Generated custom field API names use `Object.Words_Only__c` format (trims whitespace, converts separators to underscores, drops unsupported characters, and ends in `__c`).
+    - Irrelevant metadata inputs are disabled by field type. For example, Text uses **Len** and disables **Prec**, **Scale**, and **Picklist Values**.
+    - **Text** and **Text Area** default **Len** to `255` (valid range `1–255`).
+    - **Text Area Long** and **Text Area (Rich)** default **Len** to `32768` (valid range `256–131072`) and emit `visibleLines` (default `3`, configurable `2–50` in `.fls.config.json`).
+    - **Number** defaults **Prec** to `18` and **Scale** to `0`; **Currency** and **Percent** default **Scale** to `2` (**Prec** `1–18`, **Scale** `0–17` and less than **Prec**).
+    - **Picklist Values** accepts entries one per line or separated by commas/semicolons. Generated picklists use a restricted value set with the first value marked default.
+    - **Description** and **Help Text** appear at the end of the row and are written to metadata even when blank.
+  - **READ** – grant read access. Turning this off automatically turns off **EDIT**.
+  - **EDIT** – grant edit access. Turning this on automatically turns on **READ**.
+- Validation rules:
+  - Field API names must include the object and field separated by a dot (`Object.Field`).
+  - Duplicate field API names are highlighted and must be fixed before you can apply changes.
+  - Existing fields are validated against local source metadata and existing FLS entries in profiles and permission sets.
+  - Standard fields such as `Account.Type` are allowed when they already appear in local target FLS metadata.
+  - Unknown fields such as `Account.Hello` are blocked unless they exist locally, are created by the current run, or are marked for removal.
 
-When **Create** is checked:
+When **CREATE** is checked:
 
 - The object folder must already exist under `force-app/main/default/objects`.
-- The object must be selected before a generated API name is valid.
+- An **Object** must be selected and **Label** / **Type** must be populated.
 - The field API name must end in `__c`.
 - The field must not already exist in source metadata.
 - Supported field types are:
@@ -95,14 +95,13 @@ When **Create** is checked:
   - Phone
   - Picklist
 
-The top command bar shows how many field rules, selected targets, and total operations are currently configured.
-The **Selected Targets** panel shows which profiles and permission sets are currently selected in Step 2.
+The sticky top command bar shows how many **fields**, **targets**, and total **operations** (`fields × targets`) are currently configured, alongside inline validation messages.
 
-All of this is stored in a single config file at the workspace root:
+All rules and target selections are stored in a single config file at the workspace root:
 
 - `.fls.config.json`
 
-You can commit this file and share it with your team. The file stores field rules plus the selected profiles and permission sets:
+You can commit this file and share it with your team:
 
 ```json
 {
@@ -137,33 +136,32 @@ You can commit this file and share it with your team. The file stores field rule
       "create": true
     }
   ],
-  "profiles": ["Admin"],
+  "profiles": ["Admin", "Sales Manager"],
   "permissionSets": ["Sales_User"]
 }
 ```
 
 ---
 
-### Step 2 – Pick where to apply it
+### Selected Targets & Targets
 
-Decide *where* the rules from Step 1 will run:
+Choose *where* the field rules will run:
 
-- A search box filters both lists by name.
+- A search box filters both **Profiles** and **Permission Sets** live and updates each list’s `X found` count badge.
 - **Profiles** and **Permission Sets** each have:
   - A checkbox column to include/exclude each item.
-  - A header checkbox to select or clear all currently visible rows.
-  - A **Name** column (taken from the file name, e.g.  
-    `Sales Manager.profile-meta.xml` → `Sales Manager`).
+  - A header checkbox to select or clear all currently visible rows (with an indeterminate state when partially selected).
+  - A **Name** column taken from the file name (e.g. `Sales Manager.profile-meta.xml` → `Sales Manager`).
+- The **Selected Targets** panel displays chip badges and `X selected` counts that update live as you pick targets.
 - Existing selections are reloaded from `.fls.config.json` when present.
-- If no profiles or permission sets are checked, the apply button stays disabled and the extension will not update every file by accident.
-- As you change selections, the preview in Step 1 updates.
+- If no profiles or permission sets are checked, **Apply FLS Changes** stays disabled (preventing accidental bulk edits) *unless* at least one field row has **CREATE** checked, in which case custom field metadata files are created without modifying any profile or permission set.
 
 When ready, click **Apply FLS Changes**:
 
 - Your current rules and selections are saved to `.fls.config.json`.
-- Any rows marked **Create** generate `.field-meta.xml` files first.
-- The extension updates just the selected profiles and permission sets.
-- A notification tells you how many of each were updated and how many fields per target.
+- Any rows marked **CREATE** generate `.field-meta.xml` files first.
+- The extension updates only the selected profiles and permission sets.
+- A notification summarizes created fields (if any), updated profiles and permission sets, field count per target, and total operations.
 
 ---
 
@@ -171,15 +169,16 @@ When ready, click **Apply FLS Changes**:
 
 You don’t need to touch XML, but here’s what happens under the hood:
 
-- For every selected profile or permission set:
-  - Rows marked **Create** first write a field metadata file at:
-    `force-app/main/default/objects/<Object>/fields/<Field>.field-meta.xml`
-  - For each field row **without** Delete checked:
-    - If the field permission is missing, it’s added.
-    - If it exists, readable/editable are updated to match your checkboxes.
-  - For each field row **with** Delete checked:
-    - If the field permission exists, it’s removed.
-    - If it doesn’t exist, that file is left exactly as-is.
+- Rows marked **CREATE** first write a custom field metadata file at:
+  `force-app/main/default/objects/<Object>/fields/<Field>.field-meta.xml`
+- For every selected profile or permission set, FLS updates run through a surgical text-based editor:
+  - For each field row **without** remove (`🗑`) checked:
+    - If the `<fieldPermissions>` block is missing, it is inserted alphabetically.
+    - If it exists, only `<readable>` and `<editable>` are updated in place.
+  - For each field row **with** remove (`🗑`) checked:
+    - If the `<fieldPermissions>` block exists, it is removed cleanly (including its trailing line break so no blank line is left behind).
+    - If it doesn’t exist, that file is left untouched.
+- Original file indentation, line endings (`LF` / `CRLF`), XML comments, entities, and unrelated metadata sections are preserved verbatim.
 - Files are only rewritten when at least one permission actually changed, keeping diffs small and meaningful.
 
 ---
@@ -217,11 +216,11 @@ Marketplace publishing requires a repository secret named `VSCE_PAT` containing 
   - Check that your project uses the standard SFDX layout under `force-app/main/default/...`.
   - Make sure you have `*.profile-meta.xml` and/or `*.permissionset-meta.xml` files.
 
-- **“Run did nothing”**
-  - Confirm you have at least one field in Step 1.
-  - Confirm at least one profile or permission set is checked in Step 2.
-  - Confirm there are no duplicate field API names highlighted in the Fields table.
-  - Remember: if a field is marked Delete and it doesn’t exist in a file, that file won’t change.
+- **“Run did nothing” / “Apply FLS Changes is disabled”**
+  - Confirm you have at least one field rule configured.
+  - Confirm at least one profile or permission set is checked (unless you are only creating new custom fields with **CREATE**).
+  - Confirm there are no duplicate or invalid field API names or invalid **CREATE** settings highlighted in red.
+  - Remember: if a field is marked for removal (`🗑`) and doesn’t exist in a file, that file won’t change.
 
 - **“I see duplicate profile or permission set names”**
   - Restart the Extension Development Host after rebuilding.
@@ -232,4 +231,4 @@ Marketplace publishing requires a repository secret named `VSCE_PAT` containing 
   - Use Git (or your VCS) to review the diff after running **Apply FLS Changes**.
   - If you don’t like the result, simply discard the changes and adjust the rules or selections.
 
-If behavior ever looks off, your source control is your safety net – roll back, tweak the configuration in the manager, and run again. 
+If behavior ever looks off, your source control is your safety net – roll back, tweak the configuration in the manager, and run again.

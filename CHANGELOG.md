@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed FLS writes reformatting entire profile / permission set files. Edits are now surgical and only the affected `<fieldPermissions>` blocks are rewritten, preserving original indentation, line endings, comments, entities, and unrelated sections.
+- Fixed Picklist Values textarea staying highlighted red after entering valid values.
 - Added a round-trip test suite covering update, insert, remove, ordering, indentation, and line-ending behavior.
 - Excluded compiled tests from the packaged VSIX.
 
