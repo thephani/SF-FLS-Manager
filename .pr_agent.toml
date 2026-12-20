@@ -1,9 +1,12 @@
 [config]
 # Default LLM configuration (OpenRouter via LiteLLM)
 # Keep in sync with .github/workflows/pr-agent.yml
-model = "openrouter/tencent/hy4-flash"
-fallback_models = ["openrouter/z-ai/glm-5.3-flash", "openrouter/deepseek/deepseek-v4.1-flash"]
-custom_model_max_tokens = 200000
+model = "openrouter/openai/gpt-4o-mini"
+fallback_models = ["openrouter/deepseek/deepseek-chat", "openrouter/z-ai/glm-5.3-flash"]
+custom_model_max_tokens = 128000
+ai_timeout = 60
+retry_same_model_on_timeout = false
+num_retries = 1
 response_language = "en"
 output_relevant_configurations = false
 
