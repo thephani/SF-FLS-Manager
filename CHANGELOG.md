@@ -1,11 +1,12 @@
 # Change Log
 
-## Unreleased
+## 2.2.0 - 12/19/2026
 
 - Fixed FLS writes reformatting entire profile / permission set files. Edits are now surgical and only the affected `<fieldPermissions>` blocks are rewritten, preserving original indentation, line endings, comments, entities, and unrelated sections.
 - Fixed Picklist Values textarea staying highlighted red after entering valid values.
+- Refreshed README documentation and added an updated extension screenshot (`images/screenshot.png`).
 - Added a round-trip test suite covering update, insert, remove, ordering, indentation, and line-ending behavior.
-- Excluded compiled tests from the packaged VSIX.
+- Excluded compiled tests and `.pr_agent.toml` from the packaged VSIX.
 
 ## 2.0.0 - 06/05/2026
 
