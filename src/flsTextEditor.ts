@@ -1,6 +1,6 @@
 /**
- * Surgical, text-based editing of permission blocks in Salesforce profile /
- * permission set metadata.
+ * Surgical, text-based editing of `fieldPermissions` blocks in Salesforce
+ * profile / permission set metadata.
  *
  * Why text-based instead of XMLParser -> XMLBuilder:
  * A full parse/rebuild round-trip is lossy for this file type. Verified with
@@ -8,8 +8,8 @@
  * entities are re-encoded, and `preserveOrder` rebuild emits invalid output.
  * Any of those silently changes files the user did not ask us to touch.
  *
- * This module only rewrites the specific blocks that need to change and
- * leaves every other byte of the file exactly as it was.
+ * This module only rewrites the specific `<fieldPermissions>` blocks that need
+ * to change and leaves every other byte of the file exactly as it was.
  */
 
 export interface FieldPermissionRule {
@@ -19,19 +19,12 @@ export interface FieldPermissionRule {
   remove?: boolean;
 }
 
-export interface ObjectPermissionRule {
-  object: string;
-  create?: boolean;
-  read?: boolean;
-  update?: boolean;
-  delete?: boolean;
-  remove?: boolean;
-}
-
-export interface EditResult {
+export interface FieldPermissionEditResult {
   xml: string;
   changed: boolean;
 }
+
+const FIELD_PERMISSIONS_BLOCK = /([ \t]*)<fieldPermissions(\s[^>]*)?>([\s\S]*?)<\/fieldPermissions>/g;
 
 function escapeXmlValue(value: string): string {
   return value
@@ -42,7 +35,7 @@ function escapeXmlValue(value: string): string {
 
 function readTagValue(inner: string, tag: string): string | undefined {
   const match = inner.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
-  return match ? match[1].trim() : undefined;
+  return match ? match[1] : undefined;
 }
 
 /** Detects the indentation unit used for the root's child elements. */
@@ -56,41 +49,33 @@ export function detectEol(xml: string): string {
   return xml.includes('\r\n') ? '\r\n' : '\n';
 }
 
-interface BlockSpec {
-  /** Element name, e.g. `fieldPermissions`. */
-  tagName: string;
-  /** Child tag holding the block's identity, e.g. `field`. */
-  keyTag: string;
-  /** Child tags this module owns, e.g. `['editable', 'readable']`. */
-  managedTags: string[];
-}
-
 interface ParsedBlock {
-  key: string;
-  inner: string;
+  field: string;
+  readable: boolean;
+  editable: boolean;
   start: number;
   end: number;
   indent: string;
   childIndent: string;
 }
 
-function parseBlocks(xml: string, spec: BlockSpec): ParsedBlock[] {
-  const pattern = new RegExp(
-    `([ \\t]*)<${spec.tagName}(\\s[^>]*)?>([\\s\\S]*?)</${spec.tagName}>`,
-    'g'
-  );
+function parseBlocks(xml: string): ParsedBlock[] {
   const blocks: ParsedBlock[] = [];
+  FIELD_PERMISSIONS_BLOCK.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(xml)) !== null) {
+  while ((match = FIELD_PERMISSIONS_BLOCK.exec(xml)) !== null) {
     const inner = match[3];
-    const key = readTagValue(inner, spec.keyTag);
-    if (key === undefined || !key) {
+    const field = readTagValue(inner, 'field');
+    if (field === undefined || !field.trim()) {
       continue;
     }
-    const childIndentMatch = inner.match(/\r?\n([ \t]+)<[A-Za-z_]/);
+    // Reuse the file's own nesting depth for this block so a rewrite is a
+    // true in-place edit rather than a reformat.
+    const childIndentMatch = inner.match(/\r?\n([ \t]+)<(?:editable|field|readable)>/);
     blocks.push({
-      key,
-      inner,
+      field: field.trim(),
+      readable: readTagValue(inner, 'readable') === 'true',
+      editable: readTagValue(inner, 'editable') === 'true',
       start: match.index,
       end: match.index + match[0].length,
       indent: match[1],
@@ -100,83 +85,28 @@ function parseBlocks(xml: string, spec: BlockSpec): ParsedBlock[] {
   return blocks;
 }
 
-/**
- * Builds a complete block. Children are emitted in the alphabetical order
- * Salesforce metadata uses, which is also the order the extension sorts by.
- */
 function buildBlock(
-  spec: BlockSpec,
-  key: string,
-  tagValues: Map<string, string>,
+  rule: FieldPermissionRule,
   indent: string,
   childIndent: string,
   eol: string
 ): string {
-  const entries: Array<[string, string]> = [
-    ...[...tagValues.entries()].map(([tag, value]) => [tag, value] as [string, string]),
-    [spec.keyTag, escapeXmlValue(key)]
-  ];
-  entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const body = entries
-    .map(([tag, value]) => `${childIndent}<${tag}>${value}</${tag}>`)
-    .join(eol);
-  return `${indent}<${spec.tagName}>${eol}${body}${eol}${indent}</${spec.tagName}>`;
+  return (
+    `${indent}<fieldPermissions>${eol}` +
+    `${childIndent}<editable>${rule.editable ? 'true' : 'false'}</editable>${eol}` +
+    `${childIndent}<field>${escapeXmlValue(rule.field)}</field>${eol}` +
+    `${childIndent}<readable>${rule.readable ? 'true' : 'false'}</readable>${eol}` +
+    `${indent}</fieldPermissions>`
+  );
 }
 
 /**
- * Rewrites an existing block's managed tags in place, preserving every other
- * tag (and their order) that this module does not own.
+ * Adds a `fieldPermissions` block to a document that has none, placed
+ * alphabetically among the root's existing child elements.
  */
-function updateBlockInner(
-  spec: BlockSpec,
-  block: ParsedBlock,
-  tagValues: Map<string, string>
-): string {
-  // The capture group stops right before `</tag>`, so `block.inner` ends with
-  // the closing tag's own line break + indentation. Strip it, edit the body,
-  // then re-attach the block's real closing indent.
-  const eol = detectEol(block.inner);
-  let inner = block.inner;
-  if (inner.endsWith(eol + block.indent)) {
-    inner = inner.slice(0, inner.length - block.indent.length);
-  }
-
-  for (const tag of spec.managedTags) {
-    const desired = tagValues.get(tag);
-    if (desired === undefined) {
-      continue;
-    }
-    const existing = new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`);
-    if (existing.test(inner)) {
-      inner = inner.replace(existing, `<${tag}>${desired}</${tag}>`);
-    } else {
-      // Managed tag absent from an existing block: append it before the close.
-      const trailingNewline = /(\r?\n)$/.exec(inner)?.[1] ?? '';
-      inner = `${inner.replace(/\r?\n$/, '')}${trailingNewline}${block.childIndent}<${tag}>${desired}</${tag}>`;
-    }
-  }
-  if (!inner.endsWith(eol)) {
-    inner = `${inner}${eol}`;
-  }
-  return inner;
-}
-
-function rebuildBlock(
-  spec: BlockSpec,
-  block: ParsedBlock,
-  inner: string
-): string {
-  // `block.inner` is captured between the opening and closing tags, so it ends
-  // just before the closing tag's indentation. Re-attach that indentation.
-  return `${block.indent}<${spec.tagName}>${inner}${block.indent}</${spec.tagName}>`;
-}
-
-/** Adds a block to a document that has none, placed alphabetically by key. */
 function insertTopLevelBlock(
   xml: string,
-  spec: BlockSpec,
-  key: string,
-  tagValues: Map<string, string>,
+  rule: FieldPermissionRule,
   indent: string,
   childIndent: string,
   eol: string
@@ -195,49 +125,54 @@ function insertTopLevelBlock(
   let insertAt = -1;
   let siblingMatch: RegExpExecArray | null;
   while ((siblingMatch = sibling.exec(body)) !== null) {
-    if (siblingMatch[2] > key && insertAt === -1) {
+    if (siblingMatch[2] > rule.field && insertAt === -1) {
       insertAt = siblingMatch.index;
     }
   }
 
-  const block = buildBlock(spec, key, tagValues, indent, childIndent, eol);
+  const block = buildBlock(rule, indent, childIndent, eol);
+  // `insertAt` is relative to `body`; body starts at the root open tag.
   const absolute = insertAt === -1 ? openTag.index + body.length : openTag.index + insertAt;
-  const addition = insertAt === -1 ? `${eol}${block}` : `${block}${eol}`;
-  return xml.slice(0, absolute) + addition + xml.slice(absolute);
+  const newBlock = insertAt === -1 ? `${eol}${block}` : `${block}${eol}`;
+  return xml.slice(0, absolute) + newBlock + xml.slice(absolute);
 }
 
-interface ManagedRule {
-  key: string;
-  tagValues: Map<string, string>;
-  remove: boolean;
-}
-
-function applyManagedBlocks(
+/**
+ * Applies FLS rules to a profile / permission set XML document, rewriting only
+ * the `fieldPermissions` blocks that actually change.
+ */
+export function applyFieldPermissionsToXml(
   xml: string,
-  spec: BlockSpec,
-  rules: ManagedRule[]
-): EditResult {
+  rules: FieldPermissionRule[]
+): FieldPermissionEditResult {
+  const applicable = rules.filter((rule) => !!rule.field && !!rule.field.trim());
+  if (applicable.length === 0) {
+    return { xml, changed: false };
+  }
+
   const unit = detectChildIndent(xml);
   const eol = detectEol(xml);
-  const blocks = parseBlocks(xml, spec);
+  const blocks = parseBlocks(xml);
 
   // First occurrence wins; later duplicates are left untouched.
-  const blockByKey = new Map<string, ParsedBlock>();
+  const blockByField = new Map<string, ParsedBlock>();
   for (const block of blocks) {
-    const key = block.key.toLowerCase();
-    if (!blockByKey.has(key)) {
-      blockByKey.set(key, block);
+    const key = block.field.toLowerCase();
+    if (!blockByField.has(key)) {
+      blockByField.set(key, block);
     }
   }
 
   const removals: ParsedBlock[] = [];
-  const updates = new Map<string, { block: ParsedBlock; inner: string }>();
-  const additions: ManagedRule[] = [];
+  const replacements = new Map<string, string>();
+  const additions: FieldPermissionRule[] = [];
 
-  for (const rule of rules) {
-    const existing = blockByKey.get(rule.key.toLowerCase());
+  for (const rule of applicable) {
+    const existing = blockByField.get(rule.field.trim().toLowerCase());
+    const readable = rule.readable === true;
+    const editable = rule.editable === true;
 
-    if (rule.remove) {
+    if (rule.remove === true) {
       if (existing) {
         removals.push(existing);
       }
@@ -245,17 +180,24 @@ function applyManagedBlocks(
     }
 
     if (!existing) {
-      additions.push(rule);
+      additions.push({ field: rule.field.trim(), readable, editable });
       continue;
     }
 
-    const inner = updateBlockInner(spec, existing, rule.tagValues);
-    if (inner !== existing.inner) {
-      updates.set(existing.key.toLowerCase(), { block: existing, inner });
+    if (existing.readable !== readable || existing.editable !== editable) {
+      replacements.set(
+        existing.field.toLowerCase(),
+        buildBlock(
+          { field: existing.field, readable, editable },
+          existing.indent,
+          existing.childIndent,
+          eol
+        )
+      );
     }
   }
 
-  if (removals.length === 0 && updates.size === 0 && additions.length === 0) {
+  if (removals.length === 0 && replacements.size === 0 && additions.length === 0) {
     return { xml, changed: false };
   }
 
@@ -273,53 +215,28 @@ function applyManagedBlocks(
       text: ''
     });
   }
-
-  for (const update of updates.values()) {
-    if (!removalSet.has(update.block)) {
-      edits.push({
-        start: update.block.start,
-        end: update.block.end,
-        text: rebuildBlock(spec, update.block, update.inner)
-      });
+  for (const block of blocks) {
+    const replacement = replacements.get(block.field.toLowerCase());
+    if (replacement !== undefined && !removalSet.has(block)) {
+      edits.push({ start: block.start, end: block.end, text: replacement });
     }
   }
 
   // Additions are anchored to a neighbouring block so file order is stable.
   for (const addition of additions) {
     const nextBlock = blocks.find(
-      (block) => !removalSet.has(block) && block.key.toLowerCase() > addition.key.toLowerCase()
+      (block) =>
+        !removalSet.has(block) && block.field.toLowerCase() > addition.field.toLowerCase()
     );
     if (nextBlock) {
-      const newBlock = buildBlock(
-        spec,
-        addition.key,
-        addition.tagValues,
-        nextBlock.indent,
-        nextBlock.childIndent,
-        eol
-      );
+      const newBlock = buildBlock(addition, nextBlock.indent, nextBlock.childIndent, eol);
       edits.push({ start: nextBlock.start, end: nextBlock.start, text: `${newBlock}${eol}` });
     } else if (blocks.length > 0) {
-      const anchor = blocks[blocks.length - 1];
-      const newBlock = buildBlock(
-        spec,
-        addition.key,
-        addition.tagValues,
-        anchor.indent,
-        anchor.childIndent,
-        eol
-      );
-      edits.push({ start: anchor.end, end: anchor.end, text: `${eol}${newBlock}` });
+      const last = blocks[blocks.length - 1];
+      const newBlock = buildBlock(addition, last.indent, last.childIndent, eol);
+      edits.push({ start: last.end, end: last.end, text: `${eol}${newBlock}` });
     } else {
-      output = insertTopLevelBlock(
-        output,
-        spec,
-        addition.key,
-        addition.tagValues,
-        unit,
-        `${unit}${unit}`,
-        eol
-      );
+      output = insertTopLevelBlock(output, addition, unit, `${unit}${unit}`, eol);
     }
   }
 
@@ -330,61 +247,4 @@ function applyManagedBlocks(
   }
 
   return { xml: output, changed: output !== xml };
-}
-
-const FIELD_PERMISSIONS_SPEC: BlockSpec = {
-  tagName: 'fieldPermissions',
-  keyTag: 'field',
-  managedTags: ['editable', 'readable']
-};
-
-const OBJECT_PERMISSIONS_SPEC: BlockSpec = {
-  tagName: 'objectPermissions',
-  keyTag: 'object',
-  managedTags: ['allowCreate', 'allowDelete', 'allowEdit', 'allowRead']
-};
-
-/** Applies field-level FLS rules, rewriting only changed blocks. */
-export function applyFieldPermissionsToXml(
-  xml: string,
-  rules: FieldPermissionRule[]
-): EditResult {
-  const managed: ManagedRule[] = rules
-    .filter((rule) => !!rule.field && !!rule.field.trim())
-    .map((rule) => ({
-      key: rule.field.trim(),
-      remove: rule.remove === true,
-      tagValues: new Map<string, string>([
-        ['editable', rule.editable === true ? 'true' : 'false'],
-        ['readable', rule.readable === true ? 'true' : 'false']
-      ])
-    }));
-  return applyManagedBlocks(xml, FIELD_PERMISSIONS_SPEC, managed);
-}
-
-/**
- * Applies object-level CRUD rules, rewriting only changed blocks.
- *
- * Only the four `allow*` tags are managed. `viewAllRecords`,
- * `viewAllFields`, and `modifyAllRecords` are high-privilege settings that
- * this extension never grants on its own; on an existing block they are
- * preserved untouched.
- */
-export function applyObjectPermissionsToXml(
-  xml: string,
-  rules: ObjectPermissionRule[]
-): EditResult {
-  const managed: ManagedRule[] = rules
-    .filter((rule) => !!rule.object && !!rule.object.trim())
-    .map((rule) => ({
-      key: rule.object.trim(),
-      remove: rule.remove === true,
-      tagValues: new Map<string, string>([
-        ['allowCreate', rule.create === true ? 'true' : 'false'],
-        ['allowDelete', rule.delete === true ? 'true' : 'false'],
-        ['allowEdit', rule.update === true ? 'true' : 'false'],
-        ['allowRead', rule.read === true ? 'true' : 'false']
-      ])
-    }));
-  return applyManagedBlocks(xml, OBJECT_PERMISSIONS_SPEC, managed);
 }

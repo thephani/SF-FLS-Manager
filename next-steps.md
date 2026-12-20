@@ -20,10 +20,7 @@ VS Code extension that defines Field-Level Security (FLS) rules once in a commit
 
 Each item below was checked against the code, not inferred.
 
-### 2.1 Only `fieldPermissions` was handled — PARTIALLY FIXED
-
-`objectPermissions` are now supported. `tabVisibilities`,
-`recordTypeVisibilities`, and `classAccesses` remain unhandled — see Remaining below.
+### 2.1 Only `fieldPermissions` is handled
 
 `rg` for `objectPermissions`, `tabVisibilities`, `recordTypeVisibilities`, `classAccesses` returns zero hits. The extension never touches object-level CRUD, tab visibility, record type visibility, Apex class access, or user permissions.
 
@@ -58,7 +55,7 @@ README directs users to review the Git diff afterward as the safety net. A "Prev
 
 ### Tier 1 — high value, low effort
 
-- [x] **Object permissions** (Create/Read/Update/Delete) — done: `objects` in config, webview panel, single-pass apply
+- [ ] **Object permissions** (Create/Read/Update/Delete) — closes the largest coverage gap, reuses existing plumbing
 - [ ] **Dry-run preview** with per-file diff summary
 - [x] **Indentation-preserving writer** — fixes 2.2 (done: `src/flsTextEditor.ts` + tests)
 - [ ] **Publish 2.1.0** to Marketplace — closes release drift
@@ -139,33 +136,7 @@ Verification:
   simulating the vsce filter; an actual `vsce package` run was blocked by
   sandbox network access)
 
-### Object-level permissions (item 2.1, partial)
-
-**Status: implemented, tests passing.** Not yet published to the Marketplace.
-
-Adds Create/Read/Update/Delete rules alongside field FLS. Field and object rules
-are applied in a single edit pass, so both land in one diff.
-
-- `objects` array in `.fls.config.json`, backward compatible with configs that
-  only have `fields`
-- New Object Permissions panel in the webview with duplicate and
-  unknown-object validation
-- Only the four `allow*` tags are managed. `viewAllFields`, `viewAllRecords`,
-  and `modifyAllRecords` are never granted implicitly and are preserved
-  verbatim when they already exist — verified by test and end-to-end run
-- Text editor refactored to a shared `BlockSpec` engine so field and object
-  blocks use one code path
-
-Verification:
-- `npm test` — 15/15 passing
-- `npx tsc --noEmit -p ./` — clean
-- Webview JS syntax-checked by parsing the emitted `<script>` block
-- End-to-end: field + object rules on one profile produced valid, correctly
-  ordered XML with `userPermissions` intact
-
 ### Remaining
 
-- Tab visibility and record type visibility (Tier 2, still open)
-- Dry-run preview
-- Publish to Marketplace. Item 2.5 (release drift) is unchanged — the
-  Marketplace still shows 2.0.0.
+The rest of Tier 1 is open: object permissions, dry-run preview, and publishing
+2.1.0. Item 2.5 (release drift) is unchanged — the Marketplace still shows 2.0.0.

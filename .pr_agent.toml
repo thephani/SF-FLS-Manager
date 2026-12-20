@@ -1,0 +1,61 @@
+[config]
+# Model and fallback_models are configured via GitHub Actions repository variables
+# (CONFIG__MODEL and CONFIG__FALLBACK_MODELS) in .github/workflows/pr-agent.yml.
+custom_model_max_tokens = 128000
+ai_timeout = 60
+retry_same_model_on_timeout = false
+num_retries = 1
+response_language = "en"
+output_relevant_configurations = false
+
+[github_action_config]
+# Automatic triggers when a PR is opened or updated
+auto_review = true
+auto_describe = true
+auto_improve = false
+pr_actions = ["opened", "reopened", "ready_for_review", "synchronize"]
+
+[pr_reviewer]
+ask_and_reflect = true
+inline_code_comments = true
+persistent_comment = true
+enable_review_labels_security = true
+enable_review_labels_effort = true
+require_can_be_split_review = false
+require_score_review = true
+require_tests_review = true
+
+extra_instructions = """
+- Prioritize identifying bugs, edge cases, security issues (webview XSS/CSP regressions, XML escaping), and breaking .fls.config.json schema changes.
+- Focus specifically on VS Code extension TypeScript code, surgical Salesforce XML editing (preserving indentation, line endings, comments, entities, and unrelated metadata), and webview state/validation logic.
+- Check that changes to src/flsTextEditor.ts are covered by unit tests in src/test/flsTextEditor.test.ts.
+- Skip cosmetic formatting, whitespace, or stylistic nits.
+- When pointing out bugs or risks, provide clear explanations of the failure scenario.
+"""
+
+[pr_description]
+generate_ai_title = false
+publish_labels = true
+publish_description_as_comment = false
+add_original_user_description = true
+keep_original_user_title = true
+
+extra_instructions = """
+- Focus on the intent and 'why' behind the pull request.
+- Provide a clear, bulleted summary and a file-by-file walkthrough of important changes.
+"""
+
+[pr_code_suggestions]
+num_code_suggestions = 4
+suggestions_score_threshold = 7
+committable_code_suggestions = true
+
+extra_instructions = """
+- Provide directly committable and syntax-valid code snippets.
+- Avoid speculative refactoring; focus suggestions on bug fixes, edge cases, and type safety.
+"""
+
+[pr_questions]
+extra_instructions = """
+- Provide concise, technically accurate answers referencing specific lines in the diff where applicable.
+"""
