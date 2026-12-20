@@ -19,10 +19,10 @@ jobs:
       - name: Run PR-Agent
         uses: the-pr-agent/pr-agent@main
         env:
-          # Repo settings load from the default branch, which may not have
-          # .pr_agent.toml yet when this setup PR runs. Keep these in sync with it.
-          CONFIG__MODEL: openrouter/openai/gpt-4o-mini
-          CONFIG__FALLBACK_MODELS: '["openrouter/deepseek/deepseek-chat","openrouter/z-ai/glm-5.3-flash"]'
+          # Primary and fallback models are managed via GitHub Actions repository variables
+          # (Settings -> Secrets and variables -> Actions -> Variables), with safe defaults.
+          CONFIG__MODEL: ${{ vars.CONFIG__MODEL || 'openrouter/openai/gpt-4o-mini' }}
+          CONFIG__FALLBACK_MODELS: ${{ vars.CONFIG__FALLBACK_MODELS || '["openrouter/deepseek/deepseek-chat","openrouter/z-ai/glm-5.3-flash"]' }}
           CONFIG__CUSTOM_MODEL_MAX_TOKENS: "128000"
           CONFIG__AI_TIMEOUT: "60"
           CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: "false"
