@@ -20,3 +20,6 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 coverage/**
+
+# Repository demo linked from the README
+images/demo.mp4
