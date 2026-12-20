@@ -5,6 +5,7 @@
 .kilo/**
 .git/**
 .gitignore
+.pr_agent.toml
 .DS_Store
 *.vsix
 
