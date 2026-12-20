@@ -23,6 +23,9 @@ jobs:
           CONFIG__MODEL: openrouter/tencent/hy4-flash
           CONFIG__FALLBACK_MODELS: '["openrouter/z-ai/glm-5.3-flash","openrouter/deepseek/deepseek-v4.1-flash"]'
           CONFIG__CUSTOM_MODEL_MAX_TOKENS: "200000"
+          GITHUB_ACTION_CONFIG__AUTO_REVIEW: "true"
+          GITHUB_ACTION_CONFIG__AUTO_DESCRIBE: "true"
+          GITHUB_ACTION_CONFIG__PR_ACTIONS: '["opened","reopened","ready_for_review","synchronize"]'
           OPENROUTER_KEY: ${{ secrets.OPENROUTER_API_KEY || secrets.OPENROUTER_KEY }}
           OPENROUTER__KEY: ${{ secrets.OPENROUTER_API_KEY || secrets.OPENROUTER_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY || secrets.OPENROUTER_KEY }}
