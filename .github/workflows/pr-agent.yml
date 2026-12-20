@@ -21,8 +21,8 @@ jobs:
         env:
           # Primary and fallback models are managed via GitHub Actions repository variables
           # (Settings -> Secrets and variables -> Actions -> Variables), with safe defaults.
-          CONFIG__MODEL: ${{ vars.CONFIG__MODEL || 'openrouter/openai/gpt-4o-mini' }}
-          CONFIG__FALLBACK_MODELS: ${{ vars.CONFIG__FALLBACK_MODELS || '["openrouter/deepseek/deepseek-chat","openrouter/z-ai/glm-5.3-flash"]' }}
+          CONFIG__MODEL: ${{ vars.CONFIG__MODEL }}
+          CONFIG__FALLBACK_MODELS: ${{ vars.CONFIG__FALLBACK_MODELS }}
           CONFIG__CUSTOM_MODEL_MAX_TOKENS: "128000"
           CONFIG__AI_TIMEOUT: "60"
           CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: "false"
