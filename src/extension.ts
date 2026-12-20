@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { XMLParser } from 'fast-xml-parser';
-import { applyFieldPermissionsToXml, applyObjectPermissionsToXml } from './flsTextEditor';
+import { applyFieldPermissionsToXml } from './flsTextEditor';
 
 type SupportedFieldType =
   | 'Text'
@@ -39,18 +39,8 @@ interface FlsConfigEntry {
   picklistValues?: string[];
 }
 
-interface ObjectPermissionEntry {
-  object: string;
-  create?: boolean;
-  read?: boolean;
-  update?: boolean;
-  delete?: boolean;
-  remove?: boolean;
-}
-
 interface FlsConfig {
   fields: FlsConfigEntry[];
-  objects?: ObjectPermissionEntry[];
   profiles?: string[];
   permissionSets?: string[];
 }
@@ -117,7 +107,6 @@ export function activate(context: vscode.ExtensionContext) {
           if (message.type === 'ready') {
             try {
               let fields: FlsConfigEntry[] = [];
-              let objects: ObjectPermissionEntry[] = [];
               let selectedProfiles: string[] = [];
               let selectedPermissionSets: string[] = [];
 
@@ -131,9 +120,6 @@ export function activate(context: vscode.ExtensionContext) {
                 if (Array.isArray(obj.fields)) {
                   fields = obj.fields;
                 }
-                if (Array.isArray(obj.objects)) {
-                  objects = obj.objects;
-                }
                 if (Array.isArray(obj.profiles)) {
                   selectedProfiles = obj.profiles;
                 }
@@ -146,7 +132,6 @@ export function activate(context: vscode.ExtensionContext) {
                 type: 'load',
                 data: {
                   fields,
-                  objects,
                   selectedProfiles,
                   selectedPermissionSets,
                   availableProfiles,
@@ -161,7 +146,6 @@ export function activate(context: vscode.ExtensionContext) {
                 type: 'load',
                 data: {
                   fields: [],
-                  objects: [],
                   selectedProfiles: [],
                   selectedPermissionSets: [],
                   availableProfiles,
@@ -180,13 +164,9 @@ export function activate(context: vscode.ExtensionContext) {
             const selectedPermissionSets: string[] = Array.isArray(data.selectedPermissionSets)
               ? data.selectedPermissionSets
               : [];
-            const objects: ObjectPermissionEntry[] = Array.isArray(data.objects)
-              ? data.objects
-              : [];
             try {
               const toSave: FlsConfig = {
                 fields,
-                objects,
                 profiles: selectedProfiles,
                 permissionSets: selectedPermissionSets
               };
@@ -209,20 +189,16 @@ export function activate(context: vscode.ExtensionContext) {
             const selectedPermissionSets: string[] = Array.isArray(data.selectedPermissionSets)
               ? data.selectedPermissionSets
               : [];
-            const objects: ObjectPermissionEntry[] = Array.isArray(data.objects)
-              ? data.objects
-              : [];
 
-            if (!fields.length && !objects.length) {
+            if (!fields.length) {
               vscode.window.showWarningMessage(
-                'SF-FLS-MANAGER: No rules defined. Add at least one field or object permission before running.'
+                'SF-FLS-MANAGER: No fields defined. Add at least one field before running.'
               );
               return;
             }
 
             const effectiveConfig: FlsConfig = {
               fields,
-              objects,
               profiles: selectedProfiles,
               permissionSets: selectedPermissionSets
             };
@@ -380,38 +356,9 @@ function profileNameFromUri(uri: vscode.Uri): string {
   return base.replace(/\.profile-meta\.xml$/i, '');
 }
 
-/** Returns the first duplicated key, ignoring blanks and case differences. */
-function findDuplicateKey<T>(entries: T[], keyOf: (entry: T) => string | undefined): string | undefined {
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    const key = (keyOf(entry) || '').trim().toLowerCase();
-    if (!key) {
-      continue;
-    }
-    if (seen.has(key)) {
-      return (keyOf(entry) || '').trim();
-    }
-    seen.add(key);
-  }
-  return undefined;
-}
-
 function permissionSetNameFromUri(uri: vscode.Uri): string {
   const base = path.basename(uri.fsPath);
   return base.replace(/\.permissionset-meta\.xml$/i, '');
-}
-
-/** Applies field and object rules to one document in a single edit pass. */
-function applyRulesToXml(
-  xml: string,
-  fieldsConfig: FlsConfigEntry[],
-  objectsConfig: ObjectPermissionEntry[]
-): { xml: string; changed: boolean } {
-  let result = applyFieldPermissionsToXml(xml, fieldsConfig);
-  if (objectsConfig.length > 0) {
-    result = applyObjectPermissionsToXml(result.xml, objectsConfig);
-  }
-  return result;
 }
 
 async function applyFlsToProfiles(
@@ -419,9 +366,8 @@ async function applyFlsToProfiles(
   config: FlsConfig
 ): Promise<void> {
   const fieldsConfig = Array.isArray(config.fields) ? config.fields : [];
-  const objectsConfig = Array.isArray(config.objects) ? config.objects : [];
-  if (fieldsConfig.length === 0 && objectsConfig.length === 0) {
-    vscode.window.showWarningMessage('SF-FLS-MANAGER: No rules configured. Nothing to apply.');
+  if (fieldsConfig.length === 0) {
+    vscode.window.showWarningMessage('SF-FLS-MANAGER: No fields configured. Nothing to apply.');
     return;
   }
 
@@ -431,24 +377,6 @@ async function applyFlsToProfiles(
   if (invalidField) {
     vscode.window.showWarningMessage(
       `SF-FLS-MANAGER: Field "${invalidField.field}" must use Object.Field format.`
-    );
-    return;
-  }
-
-  const invalidObject = objectsConfig.find(
-    (entry) => entry.object && !/^[A-Za-z][A-Za-z0-9_]*$/.test(entry.object.trim())
-  );
-  if (invalidObject) {
-    vscode.window.showWarningMessage(
-      `SF-FLS-MANAGER: Object "${invalidObject.object}" is not a valid API name.`
-    );
-    return;
-  }
-
-  const duplicateObject = findDuplicateKey(objectsConfig, (entry) => entry.object);
-  if (duplicateObject) {
-    vscode.window.showWarningMessage(
-      `SF-FLS-MANAGER: Object "${duplicateObject}" is listed more than once.`
     );
     return;
   }
@@ -529,9 +457,9 @@ async function applyFlsToProfiles(
       const bytes = await vscode.workspace.fs.readFile(uri);
       const xmlText = Buffer.from(bytes).toString('utf8');
 
-      const result = applyRulesToXml(xmlText, fieldsConfig, objectsConfig);
+      const result = applyFieldPermissionsToXml(xmlText, fieldsConfig);
       if (!result.changed) {
-        // No effective permission changes for this profile; skip writing to avoid noise.
+        // No effective FLS changes for this profile; skip writing to avoid noise.
         continue;
       }
 
@@ -552,9 +480,9 @@ async function applyFlsToProfiles(
       const bytes = await vscode.workspace.fs.readFile(uri);
       const xmlText = Buffer.from(bytes).toString('utf8');
 
-      const result = applyRulesToXml(xmlText, fieldsConfig, objectsConfig);
+      const result = applyFieldPermissionsToXml(xmlText, fieldsConfig);
       if (!result.changed) {
-        // No effective permission changes for this permission set; skip writing.
+        // No effective FLS changes for this permission set; skip writing.
         continue;
       }
 
@@ -583,14 +511,13 @@ async function applyFlsToProfiles(
     return;
   }
 
+  const fieldsPerTarget = fieldsConfig.length;
   const totalTargets = profilesUpdated + permissionSetsUpdated;
-  const rulesPerTarget = fieldsConfig.length + objectsConfig.length;
+  const totalFieldOps = totalTargets * fieldsPerTarget;
   const createdSummary =
     fieldCreationResult.created > 0 ? `Created ${fieldCreationResult.created} field(s). ` : '';
-  const objectSummary =
-    objectsConfig.length > 0 ? `, ${objectsConfig.length} object rule(s)` : '';
   vscode.window.showInformationMessage(
-    `SF-FLS-MANAGER: ${createdSummary}Updated ${profilesUpdated} profile(s) and ${permissionSetsUpdated} permission set(s), ${fieldsConfig.length} field rule(s)${objectSummary} each (${totalTargets * rulesPerTarget} rule applications).`
+    `SF-FLS-MANAGER: ${createdSummary}Updated ${profilesUpdated} profile(s) and ${permissionSetsUpdated} permission set(s), ${fieldsPerTarget} field(s) each (${totalFieldOps} field updates).`
   );
 }
 
@@ -1315,7 +1242,6 @@ function getWebviewContent(): string {
   <div class="command-bar">
     <div class="summary-strip" aria-live="polite">
       <span id="fieldCountBadge" class="badge">0 fields</span>
-      <span id="objectCountBadge" class="badge">0 objects</span>
       <span id="targetCountBadge" class="badge">0 targets</span>
       <span id="operationCountBadge" class="pill-label">0 operations</span>
     </div>
@@ -1359,36 +1285,6 @@ function getWebviewContent(): string {
               </tr>
             </thead>
             <tbody id="field-rows"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h2 class="panel-title">Object Permissions</h2>
-          <p class="hint">Grant or revoke object-level CRUD. View All and Modify All are never changed.</p>
-        </div>
-        <button id="addObjectRow" type="button">Add Object</button>
-      </div>
-      <div class="panel-body">
-        <div class="table-wrapper">
-          <table>
-            <thead>
-              <tr>
-                <th class="row-col"></th>
-                <th class="checkbox-col">
-                  <span class="icon-heading" title="Remove this object permission from selected targets" aria-label="Remove this object permission from selected targets">&#128465;</span>
-                </th>
-                <th class="type-col">Object</th>
-                <th class="checkbox-col">CREATE</th>
-                <th class="checkbox-col">READ</th>
-                <th class="checkbox-col">UPDATE</th>
-                <th class="checkbox-col">DELETE</th>
-              </tr>
-            </thead>
-            <tbody id="object-rows"></tbody>
           </table>
         </div>
       </div>
@@ -1475,9 +1371,6 @@ function getWebviewContent(): string {
   const vscode = acquireVsCodeApi();
 
   const fieldRowsEl = document.getElementById('field-rows');
-  const objectRowsEl = document.getElementById('object-rows');
-  const addObjectRowBtn = document.getElementById('addObjectRow');
-  const objectCountBadge = document.getElementById('objectCountBadge');
   const profileRowsEl = document.getElementById('profile-rows');
   const permsetRowsEl = document.getElementById('permset-rows');
   const fieldPanelSelectedProfilesEl = document.getElementById('fieldPanelSelectedProfiles');
@@ -1602,111 +1495,6 @@ function getWebviewContent(): string {
       return '';
     }
     return values.map((value) => String(value || '').trim()).filter(Boolean).join('\\n');
-  }
-
-  function createObjectRow(entry) {
-    const tr = document.createElement('tr');
-
-    const delTd = document.createElement('td');
-    delTd.className = 'row-col';
-    const delButton = document.createElement('button');
-    delButton.type = 'button';
-    delButton.textContent = '\u00d7';
-    delButton.title = 'Delete row';
-    delButton.setAttribute('aria-label', 'Delete row');
-    delButton.className = 'icon-button';
-    delButton.addEventListener('click', () => {
-      objectRowsEl.removeChild(tr);
-      renumberFieldRows();
-      refreshState();
-    });
-    delTd.appendChild(delButton);
-    tr.appendChild(delTd);
-
-    const deleteFlagTd = document.createElement('td');
-    deleteFlagTd.className = 'checkbox-col';
-    const deleteFlagCheckbox = document.createElement('input');
-    deleteFlagCheckbox.type = 'checkbox';
-    deleteFlagCheckbox.checked = !!entry.remove;
-    deleteFlagCheckbox.title = 'Remove this object permission from selected targets';
-    deleteFlagCheckbox.dataset.objectControl = 'remove';
-    deleteFlagCheckbox.addEventListener('change', refreshState);
-    deleteFlagTd.appendChild(deleteFlagCheckbox);
-    tr.appendChild(deleteFlagTd);
-
-    const objectTd = document.createElement('td');
-    objectTd.className = 'type-col';
-    const objectSelect = document.createElement('select');
-    objectSelect.dataset.objectControl = 'object';
-    const emptyOption = document.createElement('option');
-    emptyOption.value = '';
-    emptyOption.textContent = 'Object';
-    objectSelect.appendChild(emptyOption);
-    const entryObjectName = (entry.object || '').trim();
-    const names = Array.from(new Set([entryObjectName].concat(availableObjects))).filter(Boolean);
-    for (const name of names) {
-      const option = document.createElement('option');
-      option.value = name;
-      option.textContent = name;
-      objectSelect.appendChild(option);
-    }
-    objectSelect.value = entryObjectName;
-    objectSelect.addEventListener('change', refreshState);
-    objectTd.appendChild(objectSelect);
-    tr.appendChild(objectTd);
-
-    const flags = [
-      ['create', 'CREATE'],
-      ['read', 'READ'],
-      ['update', 'UPDATE'],
-      ['delete', 'DELETE']
-    ];
-    for (const [key, label] of flags) {
-      const td = document.createElement('td');
-      td.className = 'checkbox-col';
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.checked = entry[key] === true;
-      checkbox.title = label;
-      checkbox.setAttribute('aria-label', label);
-      checkbox.dataset.objectControl = key;
-      checkbox.addEventListener('change', refreshState);
-      td.appendChild(checkbox);
-      tr.appendChild(td);
-    }
-
-    return tr;
-  }
-
-  function renderObjectRows(objects) {
-    objectRowsEl.innerHTML = '';
-    const rows = Array.isArray(objects) ? objects : [];
-    if (!rows.length) {
-      objectRowsEl.appendChild(createObjectRow({ object: '', read: false }));
-    }
-    for (const entry of rows) {
-      objectRowsEl.appendChild(createObjectRow(entry || {}));
-    }
-  }
-
-  function collectObjectData() {
-    const entries = [];
-    for (const tr of Array.from(objectRowsEl.children)) {
-      const objectControl = tr.querySelector('[data-object-control="object"]');
-      const remove = tr.querySelector('[data-object-control="remove"]');
-      if (!objectControl || !objectControl.value.trim()) {
-        continue;
-      }
-      entries.push({
-        object: objectControl.value.trim(),
-        create: !!tr.querySelector('[data-object-control="create"]').checked,
-        read: !!tr.querySelector('[data-object-control="read"]').checked,
-        update: !!tr.querySelector('[data-object-control="update"]').checked,
-        delete: !!tr.querySelector('[data-object-control="delete"]').checked,
-        remove: !!(remove && remove.checked)
-      });
-    }
-    return entries;
   }
 
   function createFieldRow(entry) {
@@ -2173,10 +1961,9 @@ function getWebviewContent(): string {
     return selected;
   }
 
-  function persistClientState(fields, objects, selectedProfiles, selectedPermissionSets) {
+  function persistClientState(fields, selectedProfiles, selectedPermissionSets) {
     vscode.setState({
       fields,
-      objects,
       selectedProfiles,
       selectedPermissionSets,
       searchTerm: searchInput ? searchInput.value || '' : ''
@@ -2388,63 +2175,18 @@ function getWebviewContent(): string {
     checkbox.indeterminate = checkedRows.length > 0 && checkedRows.length < visibleRows.length;
   }
 
-  function analyzeObjects() {
-    let objectCount = 0;
-    let duplicateCount = 0;
-    let invalidCount = 0;
-    const names = new Map();
-    const availableObjectSet = new Set(availableObjects.map((name) => String(name).toLowerCase()));
-
-    for (const tr of Array.from(objectRowsEl.children)) {
-      clearRowValidation(tr);
-      const control = tr.querySelector('[data-object-control="object"]');
-      if (!control) {
-        continue;
-      }
-      const value = control.value.trim();
-      if (!value) {
-        continue;
-      }
-      objectCount += 1;
-      const key = value.toLowerCase();
-      const existing = names.get(key);
-      if (existing) {
-        control.classList.add('invalid');
-        existing.classList.add('invalid');
-        duplicateCount += 1;
-      } else {
-        names.set(key, control);
-      }
-      if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(value)) {
-        invalidCount += 1;
-        markInvalid(control, 'Use a valid object API name, for example Account.');
-      } else if (!availableObjectSet.has(key)) {
-        invalidCount += 1;
-        markInvalid(control, 'Object was not found in force-app/main/default/objects.');
-      }
-    }
-
-    return { objectCount, duplicateCount, invalidCount };
-  }
-
   function refreshState() {
     const profiles = collectSelectedProfiles();
     const permsets = collectSelectedPermissionSets();
     const fieldState = analyzeFields();
     const targetCount = profiles.length + permsets.length;
-    const objectState = analyzeObjects();
-    const ruleCount = fieldState.fieldCount + objectState.objectCount;
-    const operationCount = ruleCount * targetCount;
+    const operationCount = fieldState.fieldCount * targetCount;
 
-    persistClientState(collectFieldData(), collectObjectData(), profiles, permsets);
+    persistClientState(collectFieldData(), profiles, permsets);
     renderPreviewLists(profiles, permsets);
 
     if (fieldCountBadge) {
       fieldCountBadge.textContent = fieldState.fieldCount + (fieldState.fieldCount === 1 ? ' field' : ' fields');
-    }
-    if (objectCountBadge) {
-      objectCountBadge.textContent =
-        objectState.objectCount + (objectState.objectCount === 1 ? ' object' : ' objects');
     }
     if (targetCountBadge) {
       targetCountBadge.textContent = targetCount + (targetCount === 1 ? ' target' : ' targets');
@@ -2472,14 +2214,14 @@ function getWebviewContent(): string {
 
     let message = '';
     let isError = false;
-    if (fieldState.duplicateCount > 0 || objectState.duplicateCount > 0) {
-      message = 'Duplicate field or object names need to be removed.';
+    if (fieldState.duplicateCount > 0) {
+      message = 'Duplicate field API names need to be removed.';
       isError = true;
-    } else if (fieldState.invalidCount > 0 || objectState.invalidCount > 0) {
-      message = 'Fix invalid field or object names before applying.';
+    } else if (fieldState.invalidCount > 0) {
+      message = 'Fix invalid field names or creation settings before applying.';
       isError = true;
-    } else if (ruleCount === 0) {
-      message = 'Add at least one field or object rule.';
+    } else if (fieldState.fieldCount === 0) {
+      message = 'Add at least one field rule.';
     } else if (targetCount === 0 && fieldState.createCount === 0) {
       message = 'Select at least one profile or permission set.';
     }
@@ -2490,20 +2232,11 @@ function getWebviewContent(): string {
     }
     if (runApplyBtn) {
       runApplyBtn.disabled =
-        ruleCount === 0 ||
+        fieldState.fieldCount === 0 ||
         (targetCount === 0 && fieldState.createCount === 0) ||
         fieldState.duplicateCount > 0 ||
-        fieldState.invalidCount > 0 ||
-        objectState.duplicateCount > 0 ||
-        objectState.invalidCount > 0;
+        fieldState.invalidCount > 0;
     }
-  }
-
-  if (addObjectRowBtn) {
-    addObjectRowBtn.addEventListener('click', () => {
-      objectRowsEl.appendChild(createObjectRow({ object: '', read: false }));
-      refreshState();
-    });
   }
 
   addRowBtn.addEventListener('click', () => {
@@ -2522,9 +2255,6 @@ function getWebviewContent(): string {
         )
       );
       renderFieldRows(Array.isArray(clientState.fields) ? clientState.fields : data.fields || []);
-      renderObjectRows(
-        Array.isArray(clientState.objects) ? clientState.objects : data.objects || []
-      );
       renderProfileRows(
         data.availableProfiles || [],
         Array.isArray(clientState.selectedProfiles)
@@ -2601,12 +2331,11 @@ function getWebviewContent(): string {
   if (runApplyBtn) {
     runApplyBtn.addEventListener('click', () => {
       const fields = collectFieldData();
-      const objects = collectObjectData();
       const selectedProfiles = collectSelectedProfiles();
       const selectedPermissionSets = collectSelectedPermissionSets();
       vscode.postMessage({
         type: 'runApply',
-        data: { fields, objects, selectedProfiles, selectedPermissionSets }
+        data: { fields, selectedProfiles, selectedPermissionSets }
       });
     });
   }
